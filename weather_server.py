@@ -1,8 +1,11 @@
 import os
 import requests
+from dotenv import load_dotenv
 from mcp.server.fastmcp import FastMCP
 
-OPENWEATHERMAP_API_KEY = "API KEY"
+load_dotenv()
+
+OPENWEATHERMAP_API_KEY = os.environ.get("OPENWEATHERMAP_API_KEY")
 
 #Initialize the fast mcp server
 mcp = FastMCP("Weather Assistant")
@@ -53,9 +56,9 @@ def get_weather(location: str) -> dict:
         }
     
     except requests.exceptions.HTTPError as http_err:
-        if response.status_code == 404:
+        if http_err.response.status_code == 404:
             return {"error": f"Could not find weather datga for '{location}'. Please check the location name"}
-        elif response.status_code == 401:
+        elif http_err.response.status_code == 401:
             return {"error": "Authentication failed"}
         else:
             return {"error": f"An http error occured. error: {http_err}"}
