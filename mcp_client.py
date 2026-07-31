@@ -17,30 +17,44 @@ from langchain_anthropic import ChatAnthropic
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 
 from langchain_mcp_adapters.tools import load_mcp_tools
+from langchain_mcp_adapters.client import MultiServerMCPClient
 
 load_dotenv()
 
+# Multiserver configuration dictionary
+# This dictionary defines all mcp server the client will connect to
+server_configs = {
+    "weather":{
+        "command": sys.executable,
+         "args": ["weather_server.py"],
+         "transport":"stdio",
+    },
+    "tasks": {
+        "command": sys.executable,
+        "args": ["task_server.py"],
+        "transport": "stdio"
+    }
+}
+
 # MCP server launch config
-server_params = StdioServerParameters(
-    command=sys.executable,
-    args=["weather_server.py"]
-)
+# server_params = StdioServerParameters(
+#     command=sys.executable,
+#     args=["weather_server.py"]
+# )
 
 # LangGraph state definition
 class State(TypedDict):
     messages: Annotated[List[AnyMessage], add_messages]
 
-async def create_graph(session):
-    # Load tools from MCP server
-    tools = await load_mcp_tools(session)
-
+async def create_graph(tools: list):
+    
     # LLM configuration 
     llm = ChatAnthropic(model="claude-sonnet-5", api_key=os.environ["ANTHROPIC_API_KEY"])
     llm_with_tools = llm.bind_tools(tools)
 
      # Prompt template with user/assistant chat only
     prompt_template = ChatPromptTemplate.from_messages([
-        ("system", "You are a helpful assistant that uses tools to get the current weather for a location."),
+        ("system", "You are a helpful assistant. You have access to tools for checking the weather and managing a to-do list. Use the tools when necessary based on the user's request."),
         MessagesPlaceholder("messages")
     ])
 
@@ -48,8 +62,8 @@ async def create_graph(session):
 
     # Define chat node
     def chat_node(state: State) -> State:
-        state["messages"] = chat_llm.invoke({"messages": state["messages"]})
-        return state
+        response = chat_llm.invoke({"messages": state["messages"]})
+        return {"messages": [response]}
 
     # Build LangGraph with tool routing
     graph = StateGraph(State)
@@ -66,55 +80,57 @@ async def create_graph(session):
 
 
 async def main():
-    async with stdio_client(server_params) as (read, write):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
-            agent = await create_graph(session)
+            client = MultiServerMCPClient(server_configs)
+            # Get a single, unified list of tools from all connected servers
+            all_tools = await client.get_tools()
+            agent = create_graph(all_tools)
 
-            print("Weather MCP agent is ready.")
-            # Add instructions for the new prompt commands
-            print("Type a question, or use one of the following commands:")
-            print("  /prompts                           - to list available prompts")
-            print("  /prompt <prompt_name> \"args\"...  - to run a specific prompt")
+            print("MCP Agent is ready (connected to Weather and Task servers).")
 
             while True:
-                # This variable will hold the final message to be sent to the agent
-                message_to_agent = ""
-                
                 user_input = input("\nYou: ").strip()
                 if user_input.lower() in {"exit", "quit", "q"}:
                     break
 
-                # --- Command Handling Logic ---
-                if user_input.lower() == "/prompts":
-                    await list_prompts(session)
-                    continue # Command is done, loop back for next input
+                try:
+                    reponse = await agent.ainvoke(
+                        {"messages": [("user", user_input)]},
+                        config = {"configurable": {"thread_id": "multi-server-session"}}
+                    )
+                    print("AI:", response["messages"][-1].content)
+                except Exception as e:
+                    print("Error:", e)
 
-                elif user_input.startswith("/prompt"):
-                    # The handle_prompt function now returns the prompt text or None
-                    prompt_text = await handle_prompt(session, user_input)
-                    if prompt_text:
-                        message_to_agent = prompt_text
-                    else:
-                        # If prompt fetching failed, loop back for next input
-                        continue
+                # # --- Command Handling Logic ---
+                # if user_input.lower() == "/prompts":
+                #     await list_prompts(session)
+                #     continue # Command is done, loop back for next input
+
+                # elif user_input.startswith("/prompt"):
+                #     # The handle_prompt function now returns the prompt text or None
+                #     prompt_text = await handle_prompt(session, user_input)
+                #     if prompt_text:
+                #         message_to_agent = prompt_text
+                #     else:
+                #         # If prompt fetching failed, loop back for next input
+                #         continue
                 
-                else:
-                    # For a normal chat message, the message is just the user's input
-                    message_to_agent = user_input
+                # else:
+                #     # For a normal chat message, the message is just the user's input
+                #     message_to_agent = user_input
 
-                # Final agent invocation
-                # All paths (regular chat or successful prompt) now lead to this single block
-                if message_to_agent:
-                    try:
-                        # LangGraph expects a list of messages
-                        response = await agent.ainvoke(
-                            {"messages": [("user", message_to_agent)]},
-                            config={"configurable": {"thread_id": "weather-session"}}
-                        )
-                        print("AI:", response["messages"][-1].content)
-                    except Exception as e:
-                        print("Error:", e)
+                # # Final agent invocation
+                # # All paths (regular chat or successful prompt) now lead to this single block
+                # if message_to_agent:
+                #     try:
+                #         # LangGraph expects a list of messages
+                #         response = await agent.ainvoke(
+                #             {"messages": [("user", message_to_agent)]},
+                #             config={"configurable": {"thread_id": "weather-session"}}
+                #         )
+                #         print("AI:", response["messages"][-1].content)
+                #     except Exception as e:
+                #         print("Error:", e)
 
 
 async def list_prompts(session):
