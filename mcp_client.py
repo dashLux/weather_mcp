@@ -83,7 +83,7 @@ async def main():
             client = MultiServerMCPClient(server_configs)
             # Get a single, unified list of tools from all connected servers
             all_tools = await client.get_tools()
-            agent = create_graph(all_tools)
+            agent = await create_graph(all_tools)
 
             print("MCP Agent is ready (connected to Weather and Task servers).")
 
@@ -93,7 +93,7 @@ async def main():
                     break
 
                 try:
-                    reponse = await agent.ainvoke(
+                    response = await agent.ainvoke(
                         {"messages": [("user", user_input)]},
                         config = {"configurable": {"thread_id": "multi-server-session"}}
                     )

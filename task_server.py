@@ -9,7 +9,7 @@ TASKS_FILES = "tasks.txt"
 mcp = FastMCP("TaskManagementAssistant")
 
 @mcp.tool()
-def add_task(task_description: str) -> str
+def add_task(task_description: str) -> str:
     """
     Adds a new task to the persistent task list file.
 
@@ -65,6 +65,6 @@ def list_task() -> list[str]:
 
 if __name__ == "__main__":
     print("Starting MCP task server")
-    mcp.run(tranport = "stdio")
+    mcp.run(transport = "stdio")
 
 
